@@ -1,0 +1,53 @@
+name: images
+# Builds and pushes the four container images (panel, runner, worker,
+# egress-proxy) to ghcr.io/<owner>/artex* for linux/amd64, on demand.
+# Tags: the given version, the commit sha and `latest`.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image tag, for example 0.7.1-hb.1"
+        required: true
+
+permissions: {}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suffix: "", dockerfile: Dockerfile }
+          - { suffix: "-runner", dockerfile: Dockerfile.runner }
+          - { suffix: "-worker", dockerfile: Dockerfile.worker }
+          - { suffix: "-egress-proxy", dockerfile: Dockerfile.egress-proxy }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/artex${{ matrix.suffix }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}:${{ inputs.version }}
+            ${{ steps.name.outputs.image }}:sha-${{ github.sha }}
+            ${{ steps.name.outputs.image }}:latest
+          build-args: |
+            ARTEX_VERSION=v${{ inputs.version }}
+            ARTEX_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=img${{ matrix.suffix }}
+          cache-to: type=gha,scope=img${{ matrix.suffix }},mode=max
