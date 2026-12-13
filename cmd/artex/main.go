@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/getsentry/sentry-go"
+
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/config"
 	"github.com/Autumn-27/artex/db"
@@ -145,6 +147,18 @@ func run() int {
 	server.BuildCommit = revision
 
 	printBanner(*addr)
+
+	// Error reports to Sentry when SENTRY_DSN is set (sentry.go): every error log
+	// line, and a panic of this goroutine before it goes on.
+	flushSentry := setupSentry()
+	defer flushSentry()
+	defer func() {
+		if r := recover(); r != nil {
+			sentry.CurrentHub().Recover(r)
+			flushSentry()
+			panic(r)
+		}
+	}()
 
 	// capture backend logs into the in-memory sink (still to stderr) so the /logs
 	// page can show a live log stream. Do this first, to catch startup logs too.
