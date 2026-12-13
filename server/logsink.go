@@ -133,12 +133,21 @@ func maskURLCredentials(text string) string {
 }
 
 // Write implements io.Writer for the log package: one call per log.Printf line.
+// OnErrorLine, when set before StartLogCapture, also receives every captured line
+// of level error, credentials already masked: the error reporter (cmd/artex
+// sentry.go). It runs on the logging goroutine, so it must not block or log.
+var OnErrorLine func(LogLine)
+
 func (s *logSinkT) Write(p []byte) (int, error) {
 	text := maskURLCredentials(string(p))
 	_, _ = io.WriteString(s.out, text) // keep the terminal output
 	line := strings.TrimRight(text, "\n")
 	if strings.TrimSpace(line) != "" {
-		s.add(parseLog(line))
+		l := parseLog(line)
+		s.add(l)
+		if l.Level == "error" && OnErrorLine != nil {
+			OnErrorLine(l)
+		}
 	}
 	return len(p), nil
 }
